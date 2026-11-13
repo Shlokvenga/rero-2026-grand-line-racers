@@ -39,6 +39,8 @@ P = {
     "wide_str": 2.6,      # summed paint on one blob above this = two lines merging
     "pivot_fail_90": 1,   # after a failed pivot assume a right-angle bend (else: plain gap)
     "steer_prio": 1,      # keep the turn rate when a wheel would saturate
+    "pivot_max_slide": 2.9,  # rad of pivoting allowed when the line slid off the side
+    "lead": 0.0,          # s of line drift used to guess which side the line left by
     "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
@@ -127,7 +129,7 @@ def control(sensors, dt, state):
     if not state:
         state.update(w=[0.0, 0.0], e=0.0, ef=0.0, de=0.0, lost=0.0, blind=0.0,
                      vlim=P["vmax"], wf=0.0, side=0.0, corner=0.0, corner_t=-9.0,
-                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, kf=0.0, gk=0.0, gs=0.0, srch=None, chk=None, uturn=0.0, t=0.0, v=0.0, om=0.0)
+                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, kf=0.0, gk=0.0, gs=0.0, srch=None, chk=None, uturn=0.0, pmax=1.6, t=0.0, v=0.0, om=0.0)
     st = state
     st["t"] += dt
     seen, e, wide = _line(sensors, st["e"])
@@ -191,14 +193,18 @@ def control(sensors, dt, state):
         if st["lost"] == 0.0:
             # just lost the line: decide once whether we overshot a bend or hit a gap
             recent = st["t"] - st["corner_t"] < P["corner_mem"]
-            if abs(st["side"]) > P["edge"] or recent:
-                sd = st["corner"] if recent else st["side"]
+            pred = st["side"] + st["de"] * P["lead"]
+            if abs(pred) > P["edge"] or recent:
+                sd = st["corner"] if recent else pred
                 st["mode"] = 1.0 if sd > 0 else -1.0
                 st["th0"] = st["th"]
+                # a corner seen side-on is about a right angle; a line that slid
+                # off the side may be a hairpin, so keep turning for longer
+                st["pmax"] = P["pivot_max"] if recent else P["pivot_max_slide"]
             else:
                 st["mode"] = 0.0
         st["lost"] += dt
-        if st["mode"] != 0.0 and abs(st["th"] - st["th0"]) > P["pivot_max"]:
+        if st["mode"] != 0.0 and abs(st["th"] - st["th0"]) > st["pmax"]:
             # turned a long way and still nothing: the line must carry on in a gap
             if P["pivot_fail_90"]:
                 # assume it was a right-angle bend and head off along it
