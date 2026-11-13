@@ -1,0 +1,4 @@
+__pycache__/
+runs/
+score.json
+.venv/
