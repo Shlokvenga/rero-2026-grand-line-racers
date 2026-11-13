@@ -35,8 +35,9 @@ P = {
     "gap_dist": 0.35,     # m driven blind before starting to search
     "search_w": 7.0,      # rad/s pivot when searching for an overshot line
     "edge": 0.027,        # |e| beyond this when lost = we ran off the side
-    "pivot_max": 2.0,     # rad of pivoting before we assume the bend runs into a gap
+    "pivot_max": 1.6,     # rad of pivoting before we assume the bend runs into a gap
     "wide_str": 2.6,      # summed paint on one blob above this = two lines merging
+    "pivot_fail_90": 1,   # after a failed pivot assume a right-angle bend (else: plain gap)
     "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
@@ -198,11 +199,15 @@ def control(sensors, dt, state):
         st["lost"] += dt
         if st["mode"] != 0.0 and abs(st["th"] - st["th0"]) > P["pivot_max"]:
             # turned a long way and still nothing: the line must carry on in a gap
-            # assume it was a right-angle bend and head off along it
-            ang = st["th0"] + st["mode"] * 1.5708
+            if P["pivot_fail_90"]:
+                # assume it was a right-angle bend and head off along it
+                ang = st["th0"] + st["mode"] * 1.5708
+                st["gl"] = (bx, by, math.cos(ang), math.sin(ang))
+            else:
+                # treat it as a gap after all, along the line we last saw
+                st["gl"] = None
             st["mode"] = 0.0
             st["blind"] = 0.0
-            st["gl"] = (bx, by, math.cos(ang), math.sin(ang))
         if st["mode"] != 0.0:
             # ran off the side of the line in a corner: pivot back towards it
             om = st["mode"] * P["search_w"]
