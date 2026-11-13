@@ -22,7 +22,7 @@ HALF_W = 0.06             # half wheel base
 # ---- tuning -------------------------------------------------------------------
 P = {
     "vmax": 0.92,         # top forward speed asked for
-    "alat": 2.0,          # lateral accel budget (grip is 2.0, sand 1.0)
+    "alat": 2.3,          # lateral accel budget (grip is 2.0, sand 1.0)
     "kp": 550.0,          # omega = v * kp * e  (rad/s per m per m/s)
     "kd": 4.0,            # omega += kd * de/dt
     "kmin": 2.0,          # minimum effective speed used for the proportional term
@@ -125,12 +125,22 @@ def control(sensors, dt, state):
     if not state:
         state.update(w=[0.0, 0.0], e=0.0, ef=0.0, de=0.0, lost=0.0, blind=0.0,
                      vlim=P["vmax"], wf=0.0, side=0.0, corner=0.0, corner_t=-9.0,
-                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, kf=0.0, gk=0.0, gs=0.0, srch=None, t=0.0, v=0.0, om=0.0)
+                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, kf=0.0, gk=0.0, gs=0.0, srch=None, chk=None, uturn=0.0, t=0.0, v=0.0, om=0.0)
     st = state
     st["t"] += dt
     seen, e, wide = _line(sensors, st["e"])
 
     cth, sth = math.cos(st["th"]), math.sin(st["th"])
+    ck = st["chk"]
+    if st["uturn"] == 0.0 and ck is not None and st["t"] < ck[2] and cth * ck[0] + sth * ck[1] < -0.3:
+        st["uturn"] = 1.0 if (cth * ck[1] - sth * ck[0]) > 0 else -1.0
+    if st["uturn"] != 0.0:
+        if cth * ck[0] + sth * ck[1] > 0.6:
+            st["uturn"] = 0.0
+            st["chk"] = None
+            st["lost"] = 0.01
+        else:
+            return _drive(st, 0.0, st["uturn"] * P["search_w"], dt)
     bx, by = st["x"] + AHEAD * cth, st["y"] + AHEAD * sth
     if seen and not wide:
         h = st["hist"]
@@ -139,6 +149,9 @@ def control(sensors, dt, state):
         if len(h) > 40:
             del h[0]
         st["gl"] = None
+        if st["srch"] is not None:
+            # found a line after searching: make sure we follow it the right way
+            st["chk"] = (st["srch"][0], st["srch"][1], st["t"] + 0.8)
         st["srch"] = None
         if st["lost"] > 0:
             st["ef"] = e
@@ -242,6 +255,11 @@ def control(sensors, dt, state):
                         ph, run_ = 1, 0.0
                 st["srch"] = [dx0, dy0, sg, ph, run_]
 
+    return _drive(st, v, om, dt)
+
+
+def _drive(st, v, om, dt):
+    """Turn wanted forward speed and turn rate into motor commands via the motor model."""
     # wheel speeds wanted
     # keep the omega within what grip allows at this speed
     vl = v - om * HALF_W
