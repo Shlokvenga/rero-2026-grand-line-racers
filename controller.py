@@ -29,7 +29,7 @@ P = {
     "wheel_k": 8.0,       # how hard we drive the motor model towards the wanted speed
     "e_slow": 0.2,        # speed drop at large error
     "release": 1.2,       # how fast (per s) the corner speed limit is relaxed
-    "gap_v": 0.45,        # speed while bridging a gap
+    "gap_v": 0.5,         # speed while bridging a gap
     "gap_curve_len": 0.2,   # m over which a bend is assumed to carry on into a gap
     "search_run": 0.25,   # m to creep sideways on the first search leg
     "gap_dist": 0.35,     # m driven blind before starting to search
