@@ -26,13 +26,14 @@ P = {
     "kp": 550.0,          # omega = v * kp * e  (rad/s per m per m/s)
     "kd": 4.0,            # omega += kd * de/dt
     "kmin": 2.0,          # minimum effective speed used for the proportional term
-    "wheel_k": 5.0,       # how hard we drive the motor model towards the wanted speed
-    "e_slow": 0.5,        # speed drop at large error
+    "wheel_k": 8.0,       # how hard we drive the motor model towards the wanted speed
+    "e_slow": 0.2,        # speed drop at large error
     "release": 1.2,       # how fast (per s) the corner speed limit is relaxed
     "gap_v": 0.45,        # speed while bridging a gap
     "gap_dist": 0.45,     # m driven blind before starting to search
     "search_w": 7.0,      # rad/s pivot when searching for an overshot line
     "edge": 0.027,        # |e| beyond this when lost = we ran off the side
+    "pivot_max": 2.0,     # rad of pivoting before we assume the bend runs into a gap
     "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
@@ -120,7 +121,7 @@ def control(sensors, dt, state):
     if not state:
         state.update(w=[0.0, 0.0], e=0.0, ef=0.0, de=0.0, lost=0.0, blind=0.0,
                      vlim=P["vmax"], wf=0.0, side=0.0, corner=0.0, corner_t=-9.0,
-                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, t=0.0, v=0.0, om=0.0)
+                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, t=0.0, v=0.0, om=0.0)
     st = state
     st["t"] += dt
     seen, e, wide = _line(sensors, st["e"])
@@ -167,13 +168,26 @@ def control(sensors, dt, state):
             st["corner"] = e
             st["corner_t"] = st["t"]
     else:
+        if st["lost"] == 0.0:
+            # just lost the line: decide once whether we overshot a bend or hit a gap
+            recent = st["t"] - st["corner_t"] < P["corner_mem"]
+            if abs(st["side"]) > P["edge"] or recent:
+                sd = st["corner"] if recent else st["side"]
+                st["mode"] = 1.0 if sd > 0 else -1.0
+                st["th0"] = st["th"]
+            else:
+                st["mode"] = 0.0
         st["lost"] += dt
-        recent = st["t"] - st["corner_t"] < P["corner_mem"]
-        if abs(st["side"]) > P["edge"] or recent:
+        if st["mode"] != 0.0 and abs(st["th"] - st["th0"]) > P["pivot_max"]:
+            # turned a long way and still nothing: the line must carry on in a gap
+            # assume it was a right-angle bend and head off along it
+            ang = st["th0"] + st["mode"] * 1.5708
+            st["mode"] = 0.0
+            st["blind"] = 0.0
+            st["gl"] = (bx, by, math.cos(ang), math.sin(ang))
+        if st["mode"] != 0.0:
             # ran off the side of the line in a corner: pivot back towards it
-            sd = st["corner"] if recent else st["side"]
-            sgn = 1.0 if sd > 0 else -1.0
-            om = sgn * P["search_w"]
+            om = st["mode"] * P["search_w"]
             v = 0.05
             st["vlim"] = min(st["vlim"], 0.3)
         else:
