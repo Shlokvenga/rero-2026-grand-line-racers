@@ -22,8 +22,8 @@ HALF_W = 0.06             # half wheel base
 # ---- tuning -------------------------------------------------------------------
 P = {
     "vmax": 0.92,         # top forward speed asked for
-    "alat": 1.55,         # lateral accel budget (grip is 2.0, sand 1.0)
-    "kp": 330.0,          # omega = v * kp * e  (rad/s per m per m/s)
+    "alat": 2.0,          # lateral accel budget (grip is 2.0, sand 1.0)
+    "kp": 550.0,          # omega = v * kp * e  (rad/s per m per m/s)
     "kd": 4.0,            # omega += kd * de/dt
     "kmin": 2.0,          # minimum effective speed used for the proportional term
     "wheel_k": 5.0,       # how hard we drive the motor model towards the wanted speed
