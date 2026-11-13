@@ -30,10 +30,13 @@ P = {
     "e_slow": 0.2,        # speed drop at large error
     "release": 1.2,       # how fast (per s) the corner speed limit is relaxed
     "gap_v": 0.45,        # speed while bridging a gap
-    "gap_dist": 0.45,     # m driven blind before starting to search
+    "gap_curve_len": 0.2,   # m over which a bend is assumed to carry on into a gap
+    "search_run": 0.25,   # m to creep sideways on the first search leg
+    "gap_dist": 0.35,     # m driven blind before starting to search
     "search_w": 7.0,      # rad/s pivot when searching for an overshot line
     "edge": 0.027,        # |e| beyond this when lost = we ran off the side
     "pivot_max": 2.0,     # rad of pivoting before we assume the bend runs into a gap
+    "wide_str": 2.6,      # summed paint on one blob above this = two lines merging
     "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
@@ -75,7 +78,8 @@ def _line(sensors, prev_e):
     if best is None:
         return False, prev_e, False
     a, b, c = best
-    wide = (b - a) >= 3 or len(blobs) > 2
+    strength = sum(n[k] for k in range(a, b + 1))
+    wide = (b - a) >= 3 or len(blobs) > 2 or strength > P["wide_str"]
     if wide:
         ws = sum(max(0.0, v - 0.3) for v in n)
         c = sum(max(0.0, n[k] - 0.3) * (3.5 - k) * SPACING for k in range(8)) / max(ws, 1e-9)
@@ -121,7 +125,7 @@ def control(sensors, dt, state):
     if not state:
         state.update(w=[0.0, 0.0], e=0.0, ef=0.0, de=0.0, lost=0.0, blind=0.0,
                      vlim=P["vmax"], wf=0.0, side=0.0, corner=0.0, corner_t=-9.0,
-                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, t=0.0, v=0.0, om=0.0)
+                     x=0.0, y=0.0, th=0.0, hist=[], gl=None, mode=0.0, th0=0.0, kf=0.0, gk=0.0, gs=0.0, srch=None, t=0.0, v=0.0, om=0.0)
     st = state
     st["t"] += dt
     seen, e, wide = _line(sensors, st["e"])
@@ -135,6 +139,7 @@ def control(sensors, dt, state):
         if len(h) > 40:
             del h[0]
         st["gl"] = None
+        st["srch"] = None
         if st["lost"] > 0:
             st["ef"] = e
             st["de"] = 0.0
@@ -196,7 +201,17 @@ def control(sensors, dt, state):
                 v = min(st["vlim"], P["gap_v"])
                 if st["gl"] is None:
                     st["gl"] = _fit(st["hist"], st["th"])
+                    st["gk"] = max(-12.0, min(12.0, st["kf"]))
+                    st["gs"] = 0.0
                 px, py, dx, dy = st["gl"]
+                # bend the remembered line the way the path was curving, fading out
+                ds = max(st["v"], 0.0) * dt
+                k = st["gk"] * math.exp(-st["gs"] / P["gap_curve_len"])
+                st["gs"] += ds
+                ca, sa = math.cos(k * ds), math.sin(k * ds)
+                px, py = px + dx * ds, py + dy * ds
+                dx, dy = dx * ca - dy * sa, dx * sa + dy * ca
+                st["gl"] = (px, py, dx, dy)
                 # where would the remembered straight line cross the sensor bar?
                 lx, ly = -sth, cth
                 den = lx * dy - ly * dx
@@ -206,10 +221,26 @@ def control(sensors, dt, state):
                 ve = max(-0.04, min(0.04, ve))
                 om = v * P["kp"] * ve
             else:
-                # sweep search, growing
-                k = st["lost"]
-                om = P["search_w"] * math.sin(k * 3.0)
-                v = 0.05
+                # still nothing: turn towards the side the path was bending and
+                # creep across where it should be, then try the other side
+                if st["srch"] is None:
+                    sg = 1.0 if st["gk"] >= 0 else -1.0
+                    st["srch"] = [st["gl"][2], st["gl"][3], sg, 0, 0.0]
+                dx0, dy0, sg, ph, run_ = st["srch"]
+                base = math.atan2(dy0, dx0)
+                want = base + sg * (1.5708 if ph == 0 else -1.5708)
+                err = math.atan2(math.sin(want - st["th"]), math.cos(want - st["th"]))
+                if abs(err) > 0.25:
+                    om = max(-P["search_w"], min(P["search_w"], 12.0 * err))
+                    v = 0.05
+                else:
+                    om = 8.0 * err
+                    v = 0.3
+                    run_ += max(st["v"], 0.0) * dt
+                    lim_run = P["search_run"] * (1 if ph == 0 else 2)
+                    if run_ > lim_run and ph == 0:
+                        ph, run_ = 1, 0.0
+                st["srch"] = [dx0, dy0, sg, ph, run_]
 
     # wheel speeds wanted
     # keep the omega within what grip allows at this speed
@@ -235,4 +266,6 @@ def control(sensors, dt, state):
     st["x"] += fwd * math.cos(st["th"]) * dt
     st["y"] += fwd * math.sin(st["th"]) * dt
     st["th"] += turn * dt
+    if fwd > 0.05:
+        st["kf"] += (turn / fwd - st["kf"]) * min(1.0, fwd * dt / 0.03)
     return out[0], out[1]
