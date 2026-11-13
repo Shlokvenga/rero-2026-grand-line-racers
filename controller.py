@@ -41,7 +41,7 @@ P = {
     "steer_prio": 1,      # keep the turn rate when a wheel would saturate
     "pivot_max_slide": 2.9,  # rad of pivoting allowed when the line slid off the side
     "lead": 0.0,          # s of line drift used to guess which side the line left by
-    "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
+    "corner_mem": 0.22,   # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
 
