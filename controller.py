@@ -38,6 +38,7 @@ P = {
     "pivot_max": 1.6,     # rad of pivoting before we assume the bend runs into a gap
     "wide_str": 2.6,      # summed paint on one blob above this = two lines merging
     "pivot_fail_90": 1,   # after a failed pivot assume a right-angle bend (else: plain gap)
+    "steer_prio": 1,      # keep the turn rate when a wheel would saturate
     "corner_mem": 0.3,    # s we remember a sharp corner seen side-on
     "wide_v": 0.4,        # speed limit when the bar sees a crossing / corner
 }
@@ -269,6 +270,13 @@ def _drive(st, v, om, dt):
     # keep the omega within what grip allows at this speed
     vl = v - om * HALF_W
     vr = v + om * HALF_W
+    if P["steer_prio"]:
+        # the weak motor tops out first: give up forward speed, not steering
+        over = max(vl / GAIN[0], vr / GAIN[1]) - 1.0
+        if over > 0 and v > 0:
+            sh = over * min(GAIN)
+            vl -= sh
+            vr -= sh
     st["v"] = v
     st["om"] = om
     out = []
