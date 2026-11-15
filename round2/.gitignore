@@ -1,0 +1,13 @@
+# simulator build outputs and scratch
+sim/run
+sim/run_*
+sim/uc_*.cpp
+sim/trace.csv
+sim/log.txt
+sim/p.png
+sim/res*.txt
+sim/real_*.txt
+sim/real_*.png
+!sim/real_track_rectified.png
+sim/make_real_z.py
+*.o
